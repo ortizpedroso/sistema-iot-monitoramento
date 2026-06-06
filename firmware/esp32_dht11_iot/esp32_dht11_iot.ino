@@ -1,44 +1,75 @@
 /**
- * ESP32-WROOM-32 + DHT11 → Sistema IoT (projeto-iot)
- * POST → http://IP:9092/recebe_dados.php
+ * =============================================================================
+ * FIRMWARE ESP32 + DHT11 — CAMADA DE PERCEPÇÃO (IoT)
+ * =============================================================================
+ * TCC: Plataforma IoT de Monitoramento Ambiental com Detecção de Anomalias
+ * Especialização em Computação Aplicada à Indústria 4.0 — UFRR, 2026
+ * Autor: Pedro Ortiz
+ * Repositório: https://github.com/ortizpedroso/sistema-iot-monitoramento
+ * -----------------------------------------------------------------------------
+ * FUNÇÃO DESTE MÓDULO (Seção 4.1 do TCC):
+ *   Implementa a camada de percepção da arquitetura IoT de três camadas.
+ *   O microcontrolador ESP32 lê temperatura e umidade pelo sensor DHT11,
+ *   calcula a média de 3 amostras (mitigação de ruído de quantização) e
+ *   envia os dados via HTTP POST autenticado por API Key para o backend PHP.
  *
- * Pinagem: VCC→3V3 | GND→GND | DATA→GPIO2
+ * IDENTIFICAÇÃO DO DISPOSITIVO (Seção 4.2 do TCC):
+ *   O ID do dispositivo é gerado automaticamente a partir do endereço MAC
+ *   da interface Wi-Fi no formato "ESP32_XXXXXXXXXXXX", garantindo unicidade
+ *   sem necessidade de configuração manual por ambiente.
  *
- * Biblioteca DHT: a MESMA do seu sketch original (#include "DHT.h").
- * Se já compilava antes, não instale nada novo — só grave este arquivo.
- * Só precisa instalar (Arduino IDE → Gerenciador de bibliotecas) se der erro
- * "DHT.h: No such file": "DHT sensor library" (Adafruit).
+ * SENSOR DHT11 (Seção 3.3 do TCC):
+ *   Precisão: ±2 °C | ±5 % UR
+ *   Resolução: 1 °C | 1 % UR
+ *   Para mitigar o ruído de quantização, o firmware calcula a média de
+ *   3 leituras consecutivas antes de cada envio (função lerMediaDHT).
  *
- * Ambiente (CGAF, Servidor_Rack, etc.): configure só no sistema web.
- * O ESP32 envia ID automático ESP32_<MAC> — cadastre em Ambientes.
+ * PINAGEM: VCC → 3V3 | GND → GND | DATA → GPIO 2
+ *
+ * BIBLIOTECAS NECESSÁRIAS (Arduino IDE → Gerenciador de Bibliotecas):
+ *   - "DHT sensor library" (Adafruit)
+ *   - "Adafruit Unified Sensor"
+ * =============================================================================
  */
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include "DHT.h"
 
+// Pino de dados do sensor DHT11 (camada de percepção)
 #define DHTPIN 2
 #define DHTTYPE DHT11
 
 DHT dht(DHTPIN, DHTTYPE);
 
-// ========== CONFIGURE AQUI ==========
-const char* WIFI_SSID     = "Iphone";
-const char* WIFI_PASSWORD = "12345678";
+// ========== PARÂMETROS DE CONFIGURAÇÃO ==========
+// Ajuste conforme o ambiente de implantação
 
+const char* WIFI_SSID     = "Iphone";       // SSID da rede Wi-Fi local
+const char* WIFI_PASSWORD = "12345678";     // Senha da rede Wi-Fi
+
+// Endereço do backend PHP (camada de aplicação)
 const char* SERVER_HOST   = "172.20.10.6";
 const uint16_t SERVER_PORT = 9092;
 const char* SERVER_PATH   = "/recebe_dados.php";
 
+// Chave de autenticação — deve coincidir com o configurado em config_notificacoes.php
+// (Seção 4.3 do TCC — Segurança por API Key)
 const char* API_KEY       = "IoT_Secret_BOEVPMFixuyFwoub";
 
+// Intervalo entre envios: 30 segundos (Seção 4.1 do TCC)
 const unsigned long INTERVALO_ENVIO_MS = 30000;
 const int MAX_TENTATIVAS_WIFI = 30;
-// ====================================
+// ================================================
 
 // ID único desta placa — cadastre o mesmo código em Ambientes no sistema web
 String dispositivoId;
 
+/**
+ * Gera ID único do dispositivo a partir do endereço MAC da interface Wi-Fi.
+ * Formato: ESP32_XXXXXXXXXXXX (sem separadores).
+ * Referência TCC Seção 4.2: Identificação automática por MAC Address.
+ */
 String obterIdDispositivo() {
   WiFi.mode(WIFI_STA);
   String mac = WiFi.macAddress();
@@ -46,10 +77,17 @@ String obterIdDispositivo() {
   return "ESP32_" + mac;
 }
 
+/**
+ * Monta a URL completa do endpoint de recepção de dados do backend.
+ */
 String montarUrlServidor() {
   return String("http://") + SERVER_HOST + ":" + String(SERVER_PORT) + SERVER_PATH;
 }
 
+/**
+ * Conecta ao Wi-Fi com tentativas limitadas.
+ * A reconexão automática é verificada a cada ciclo do loop principal.
+ */
 void conectarWiFi() {
   Serial.println("\n🔌 Conectando ao WiFi...");
   WiFi.mode(WIFI_STA);
@@ -90,6 +128,12 @@ void conectarWiFi() {
   }
 }
 
+/**
+ * Envia os dados coletados ao backend via HTTP POST.
+ * Parâmetros enviados: api_key, temperatura, umidade, dispositivo.
+ * Protocolo: HTTP (TCC Seção 4.3 — HTTPS como trabalho futuro em produção).
+ * O backend responde em JSON com resultado da detecção de anomalias.
+ */
 void enviarDados(float temp, float umid) {
   HTTPClient http;
   String url = montarUrlServidor();
@@ -107,6 +151,7 @@ void enviarDados(float temp, float umid) {
   http.setTimeout(15000);
   http.addHeader("Content-Type", "application/x-www-form-urlencoded");
 
+  // Corpo da requisição POST com dados do sensor e identificação do dispositivo
   String postData = String("api_key=") + API_KEY;
   postData += "&temperatura=" + String(temp, 2);
   postData += "&umidade=" + String(umid, 2);
@@ -119,6 +164,7 @@ void enviarDados(float temp, float umid) {
     Serial.print("   Código HTTP: ");
     Serial.println(httpCode);
     Serial.println("   Resposta: " + resposta);
+    // Aviso caso o dispositivo ainda não esteja cadastrado em nenhum ambiente
     if (resposta.indexOf("\"ambiente_cadastrado\":false") >= 0 ||
         resposta.indexOf("\"ambiente_cadastrado\": false") >= 0) {
       Serial.println("   ⚠️ Cadastre este ID em Ambientes no sistema web!");
@@ -142,6 +188,13 @@ void enviarDados(float temp, float umid) {
   http.end();
 }
 
+/**
+ * Inicialização do dispositivo:
+ * 1. Configura comunicação serial para monitoramento
+ * 2. Inicializa o sensor DHT11 (camada de percepção)
+ * 3. Obtém o ID único baseado no MAC Address
+ * 4. Conecta à rede Wi-Fi (camada de rede)
+ */
 void setup() {
   Serial.begin(115200);
   delay(1000);
@@ -167,7 +220,17 @@ void setup() {
   conectarWiFi();
 }
 
-// Faz N leituras com intervalo e retorna a média — reduz ruído de quantização do DHT11 (±1°C)
+/**
+ * Coleta N amostras do sensor DHT11 e retorna a média aritmética.
+ * Esta estratégia mitiga o ruído de quantização do sensor (resolução 1 °C / 1 %).
+ * Referência TCC Seção 3.3: Limitações do DHT11 e estratégias de mitigação.
+ *
+ * @param tempMedia  Referência para armazenar a temperatura média calculada
+ * @param umidMedia  Referência para armazenar a umidade média calculada
+ * @param amostras   Número de leituras a coletar (padrão: 3)
+ * @param intervaloMs Intervalo em ms entre amostras (padrão: 2000 ms)
+ * @return true se ao menos uma leitura válida foi obtida; false caso contrário
+ */
 bool lerMediaDHT(float &tempMedia, float &umidMedia, int amostras = 3, int intervaloMs = 2000) {
   float somaTemp = 0, somaUmid = 0;
   int validas = 0;
@@ -187,7 +250,16 @@ bool lerMediaDHT(float &tempMedia, float &umidMedia, int amostras = 3, int inter
   return true;
 }
 
+/**
+ * Loop principal de coleta e transmissão:
+ * 1. Verifica conectividade Wi-Fi (reconecta se necessário)
+ * 2. Coleta média de 3 amostras do sensor DHT11
+ * 3. Exibe leituras no Serial Monitor
+ * 4. Envia dados ao backend via HTTP POST
+ * 5. Aguarda INTERVALO_ENVIO_MS (30 segundos) antes do próximo ciclo
+ */
 void loop() {
+  // Verifica e restabelece conexão Wi-Fi se necessário
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("\n⚠️ WiFi desconectado! Tentando reconectar...");
     conectarWiFi();
@@ -217,7 +289,9 @@ void loop() {
   Serial.print("📍 IP: ");
   Serial.println(WiFi.localIP());
 
+  // Transmite os dados ao backend (camada de rede → camada de aplicação)
   enviarDados(temperatura, umidade);
 
+  // Aguarda o próximo ciclo de coleta (30 segundos)
   delay(INTERVALO_ENVIO_MS);
 }
