@@ -1,0 +1,29 @@
+# Arquivos sensíveis — nunca subir ao repositório
+.env
+config/settings.json
+config/cooldowns.json
+config/zscore_cache.json
+config/ultima_consolidacao.txt
+config/ultima_limpeza.txt
+
+# Páginas de uso exclusivo interno (não publicar)
+public/afericao.php
+public/comparacao.php
+
+# Arquivo do TCC (documento acadêmico privado)
+tcc.pdf
+
+# Docker volumes e dados gerados
+mysql_data/
+*.log
+
+# IDEs e editores
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Sistema operacional
+Thumbs.db
+.DS_Store
+Desktop.ini
